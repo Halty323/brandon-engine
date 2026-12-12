@@ -14,6 +14,7 @@ mod editor;
 mod fields;
 mod glass;
 mod inspector;
+mod settings;
 mod theme;
 mod ui_render;
 mod viewport;
@@ -225,6 +226,7 @@ impl App {
             editor.canvas,
             view,
             editor.screen,
+            editor.settings.see_through_scene,
             &g.renderer,
         );
         frame.layers.insert(0, grid);

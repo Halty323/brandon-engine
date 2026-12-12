@@ -4,6 +4,7 @@
 use crate::document::Document;
 use crate::glass;
 use crate::inspector;
+use crate::settings::Settings;
 use crate::theme;
 use crate::viewport::{self, p, v, Drag, Gfx, ViewCamera};
 use crate::widgets::{self, Icon, Tone};
@@ -93,6 +94,7 @@ pub struct Editor {
     game: Option<Child>,
     frame_all: bool,
     pointer_world: Option<Vec2>,
+    pub settings: Settings,
     pub quit: bool,
 }
 
@@ -117,6 +119,7 @@ impl Editor {
             game: None,
             frame_all: true,
             pointer_world: None,
+            settings: Settings::load(),
             quit: false,
         };
         editor.refresh_files();
@@ -600,15 +603,16 @@ impl Editor {
             });
     }
 
-    /// One glass capsule holding a few controls, anchored at `pivot`.
+    /// One glass capsule holding a few controls, anchored at `at`. Also
+    /// returns where it ended up.
     fn glass_group<R>(
         ctx: &egui::Context,
         name: &str,
         anchor: egui::Align2,
         at: Pos2,
         add: impl FnOnce(&mut Ui) -> R,
-    ) -> R {
-        egui::Area::new(egui::Id::unique(name))
+    ) -> (R, Rect) {
+        let shown = egui::Area::new(egui::Id::unique(name))
             .order(egui::Order::Middle)
             .pivot(anchor)
             .fixed_pos(at)
@@ -633,8 +637,8 @@ impl Editor {
                         .inner
                     })
                     .inner
-            })
-            .inner
+            });
+        (shown.inner, shown.response.rect)
     }
 
     fn open_palette(&mut self, scenes_only: bool) {
@@ -648,55 +652,10 @@ impl Editor {
     }
 
     fn toolbar(&mut self, ctx: &egui::Context, rect: Rect) {
-        // Search, in the middle.
-        let search_width = (rect.width() - 260.0).clamp(160.0, 340.0);
-        let clicked = Self::glass_group(
-            ctx,
-            "search",
-            egui::Align2::CENTER_TOP,
-            Pos2::new(rect.center().x - 60.0, rect.top()),
-            |ui| {
-                let (row, response) = ui.allocate_exact_size(
-                    egui::vec2(search_width, TOOLBAR_HEIGHT - 10.0),
-                    Sense::click(),
-                );
-                let painter = ui.painter();
-                if response.hovered() {
-                    painter.rect_filled(row, 15.0, theme::FILL_SOFT);
-                }
-                widgets::paint_icon(
-                    painter,
-                    Icon::Search,
-                    Rect::from_center_size(
-                        Pos2::new(row.left() + 18.0, row.center().y),
-                        egui::Vec2::splat(15.0),
-                    ),
-                    theme::SECONDARY,
-                );
-                painter.text(
-                    Pos2::new(row.left() + 34.0, row.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    "Search nodes, scenes and commands",
-                    egui::FontId::proportional(13.0),
-                    theme::SECONDARY,
-                );
-                painter.text(
-                    Pos2::new(row.right() - 14.0, row.center().y),
-                    egui::Align2::RIGHT_CENTER,
-                    "Ctrl K",
-                    egui::FontId::new(12.0, theme::semibold()),
-                    theme::TERTIARY,
-                );
-                response.clicked()
-            },
-        );
-        if clicked {
-            self.open_palette(false);
-        }
-
-        // History and saving, then Play, on the right.
+        // From the right: Play, then history and saving, then settings.
+        let gap = 8.0;
         let running = self.game.is_some();
-        let play = Self::glass_group(
+        let (play, play_rect) = Self::glass_group(
             ctx,
             "play",
             egui::Align2::RIGHT_TOP,
@@ -727,11 +686,11 @@ impl Editor {
         let can_undo = self.doc.can_undo() || self.changed;
         let can_redo = self.doc.can_redo();
         let can_save = self.doc.path.is_some();
-        let (undo, redo, save) = Self::glass_group(
+        let ((undo, redo, save), history_rect) = Self::glass_group(
             ctx,
             "history",
             egui::Align2::RIGHT_TOP,
-            Pos2::new(rect.right() - 102.0, rect.top()),
+            Pos2::new(play_rect.left() - gap, rect.top()),
             |ui| {
                 let undo =
                     widgets::icon_button(ui, Icon::Undo, 30.0, can_undo, "Undo (Ctrl+Z)").clicked();
@@ -753,6 +712,77 @@ impl Editor {
         if save {
             self.save();
         }
+        let settings = &mut self.settings;
+        let (changed, settings_rect) = Self::glass_group(
+            ctx,
+            "settings",
+            egui::Align2::RIGHT_TOP,
+            Pos2::new(history_rect.left() - gap, rect.top()),
+            |ui| {
+                let button = widgets::icon_button(ui, Icon::Gear, 30.0, true, "Settings");
+                settings_popup(&button, settings)
+            },
+        );
+        if changed {
+            if let Err(error) = self.settings.save() {
+                self.warn(format!("Could not save the settings: {error}"));
+            }
+        }
+
+        // Search, centred in the room left of them.
+        let room = Rect::from_min_max(
+            rect.min,
+            Pos2::new(settings_rect.left() - gap, rect.bottom()),
+        );
+        let search_width = (room.width() - 40.0).clamp(120.0, 340.0);
+        let (clicked, _) = Self::glass_group(
+            ctx,
+            "search",
+            egui::Align2::CENTER_TOP,
+            Pos2::new(room.center().x, rect.top()),
+            |ui| {
+                let (row, response) = ui.allocate_exact_size(
+                    egui::vec2(search_width, TOOLBAR_HEIGHT - 10.0),
+                    Sense::click(),
+                );
+                let painter = ui.painter_at(row);
+                if response.hovered() {
+                    painter.rect_filled(row, 15.0, theme::FILL_SOFT);
+                }
+                widgets::paint_icon(
+                    &painter,
+                    Icon::Search,
+                    Rect::from_center_size(
+                        Pos2::new(row.left() + 18.0, row.center().y),
+                        egui::Vec2::splat(15.0),
+                    ),
+                    theme::SECONDARY,
+                );
+                let hint = if search_width > 300.0 {
+                    "Search nodes, scenes and commands"
+                } else {
+                    "Search"
+                };
+                painter.text(
+                    Pos2::new(row.left() + 34.0, row.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    hint,
+                    egui::FontId::proportional(13.0),
+                    theme::SECONDARY,
+                );
+                painter.text(
+                    Pos2::new(row.right() - 14.0, row.center().y),
+                    egui::Align2::RIGHT_CENTER,
+                    "Ctrl K",
+                    egui::FontId::new(12.0, theme::semibold()),
+                    theme::TERTIARY,
+                );
+                response.clicked()
+            },
+        );
+        if clicked {
+            self.open_palette(false);
+        }
     }
 
     /// A small pill at the bottom with the zoom and the cursor's position,
@@ -765,7 +795,7 @@ impl Editor {
         let screen_label = format!("{:.0} × {:.0}", self.screen.x, self.screen.y);
         let screen = &mut self.screen;
         let mut frame_all = false;
-        Self::glass_group(
+        let _ = Self::glass_group(
             ctx,
             "status",
             egui::Align2::CENTER_BOTTOM,
@@ -1785,6 +1815,52 @@ fn palette_row(ui: &mut Ui, icon: Icon, label: &str, kind: &str, selected: bool)
         },
     );
     response
+}
+
+/// The editor's settings, in a popover under `button`. Returns whether any
+/// changed.
+fn settings_popup(button: &egui::Response, settings: &mut Settings) -> bool {
+    let mut changed = false;
+    egui::Popup::from_toggle_button_response(button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .align(egui::RectAlign::BOTTOM)
+        .gap(8.0)
+        .frame(
+            egui::Frame::popup(&button.ctx.global_style())
+                .corner_radius(22)
+                .inner_margin(egui::Margin::same(14)),
+        )
+        .show(|ui| {
+            ui.set_width(290.0);
+            ui.label(
+                RichText::new("Settings")
+                    .family(theme::semibold())
+                    .size(15.0)
+                    .color(theme::TEXT),
+            );
+            ui.add_space(8.0);
+            widgets::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(32.0);
+                    ui.label(RichText::new("See-through scene").color(theme::TEXT));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        changed |= ui
+                            .add(widgets::Switch::new(&mut settings.see_through_scene))
+                            .changed();
+                    });
+                });
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(
+                    "Lets the backdrop show through the game's screen. When off, \
+                     the screen has the default game background.",
+                )
+                .color(theme::SECONDARY)
+                .size(12.0),
+            );
+        });
+    changed
 }
 
 /// What one row of the scene tree shows.

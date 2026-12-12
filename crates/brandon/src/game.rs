@@ -43,13 +43,16 @@ impl Default for Game {
 }
 
 impl Game {
+    /// The colour behind everything when a game does not choose one.
+    pub const DEFAULT_BACKGROUND: Color = Color::hex(0x14161f);
+
     pub fn new() -> Self {
         Game {
             title: "Brandon game".to_string(),
             width: 1280,
             height: 720,
             resizable: true,
-            background: Color::hex(0x14161f),
+            background: Self::DEFAULT_BACKGROUND,
             assets_folder: "assets".to_string(),
             start_scene: None,
             setup: None,

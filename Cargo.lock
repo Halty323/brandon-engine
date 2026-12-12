@@ -305,6 +305,7 @@ dependencies = [
  "image",
  "log",
  "ron",
+ "serde",
  "winit",
 ]
 

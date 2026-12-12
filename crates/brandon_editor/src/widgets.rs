@@ -30,6 +30,8 @@ pub enum Icon {
     Frame,
     /// A tick, for the chosen item of a list.
     Check,
+    /// A cog, for settings.
+    Gear,
     /// An arrow down into a tray.
     Save,
     /// The kinds of node in the scene tree.
@@ -61,6 +63,25 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, rect: Rect, color: Color3
         Icon::Close => {
             line(vec![at(-0.24, -0.24), at(0.24, 0.24)]);
             line(vec![at(0.24, -0.24), at(-0.24, 0.24)]);
+        }
+        Icon::Gear => {
+            // Eight square teeth round a ring, with a hole in the middle.
+            let teeth = 8;
+            let mut points = Vec::with_capacity(teeth * 4);
+            for k in 0..teeth {
+                let mid = std::f32::consts::TAU * k as f32 / teeth as f32;
+                let half = std::f32::consts::TAU / teeth as f32 * 0.2;
+                for (angle, radius) in [
+                    (mid - half * 1.6, 0.27),
+                    (mid - half, 0.38),
+                    (mid + half, 0.38),
+                    (mid + half * 1.6, 0.27),
+                ] {
+                    points.push(at(angle.cos() * radius, angle.sin() * radius));
+                }
+            }
+            painter.add(PathShape::closed_line(points, PathStroke::new(w, color)));
+            painter.circle_stroke(c, s * 0.11, stroke);
         }
         Icon::Check => {
             line(vec![at(-0.28, 0.02), at(-0.08, 0.22), at(0.3, -0.2)]);
