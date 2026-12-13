@@ -116,10 +116,10 @@ pub fn wallpaper_image(width: u32, height: u32) -> Vec<u8> {
     let base = [0x0b, 0x0d, 0x12].map(to_linear);
     // (x, y, colour, strength, reach), in parts of the window.
     let glows: [(f32, f32, [u8; 3], f32, f32); 4] = [
-        (0.12, 0.08, [0x4a, 0x4c, 0xd6], 0.24, 0.55),
-        (0.92, 0.90, [0x14, 0x8a, 0x9c], 0.17, 0.55),
-        (0.80, 0.12, [0x8a, 0x3c, 0xc0], 0.15, 0.42),
-        (0.28, 0.98, [0x1f, 0x52, 0xb8], 0.15, 0.45),
+        (0.12, 0.08, [0x4a, 0x4c, 0xd6], 0.09, 0.60),
+        (0.92, 0.90, [0x14, 0x8a, 0x9c], 0.06, 0.60),
+        (0.80, 0.12, [0x8a, 0x3c, 0xc0], 0.05, 0.50),
+        (0.28, 0.98, [0x1f, 0x52, 0xb8], 0.05, 0.50),
     ];
     let aspect = width as f32 / height.max(1) as f32;
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
@@ -166,12 +166,15 @@ pub fn wallpaper_layer(texture: brandon_render::Texture, size: Vec2) -> Layer {
 }
 
 /// The grid behind the scene, the world axes, and the outline of the game's
-/// screen. Lines are one screen pixel thick at any zoom.
+/// screen. Lines are one screen pixel thick at any zoom. The game's screen
+/// is filled with the default background colour, or only darkened when
+/// `see_through` is set, so the wallpaper shows through.
 pub fn grid_layer(
     camera: &ViewCamera,
     rect: Rect,
     view: Affine2,
     screen: Vec2,
+    see_through: bool,
     renderer: &Renderer,
 ) -> Layer {
     let white = renderer.white();
@@ -189,12 +192,17 @@ pub fn grid_layer(
     while step * camera.zoom > 80.0 && step > 1.0 {
         step /= 2.0;
     }
-    // The game's screen, as a darker sheet on the wallpaper.
+    // The game's screen, behind the scene.
+    let fill = if see_through {
+        Color::rgba(0.0, 0.0, 0.0, 0.55)
+    } else {
+        brandon::Game::DEFAULT_BACKGROUND
+    };
     quads.push(line(
         Vec2::ZERO,
         Vec2::new(screen.x, 0.0),
         Vec2::new(0.0, screen.y),
-        Color::rgba(0.0, 0.0, 0.0, 0.55),
+        fill,
         white,
     ));
 
